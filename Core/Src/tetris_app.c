@@ -10,6 +10,7 @@ enum { FAST_DROP_INTERVAL_MS = 80 };
 typedef enum
 {
   SCREEN_LOBBY,
+  SCREEN_CALIBRATE,
   SCREEN_PLAYING,
   SCREEN_PAUSED,
   SCREEN_SETTINGS,
@@ -28,8 +29,7 @@ static uint32_t last_drop_at;
 static uint32_t paused_at;
 static Screen screen = SCREEN_LOBBY;
 static Screen settings_return;
-static int lobby_selection;
-static int pause_selection;
+static int touch_ready;
 static int difficulty = 1;
 static RNG_HandleTypeDef *game_rng;
 
@@ -75,6 +75,7 @@ static void start_game(void)
   screen = SCREEN_PLAYING;
   TetrisDisplay_Game(TetrisGame_State(), difficulties[difficulty].name);
   spawn_next_piece();
+  if (screen == SCREEN_PLAYING) Buzzer_Play(BUZZER_START);
   last_drop_at = HAL_GetTick();
 }
 
@@ -105,13 +106,13 @@ static void lock_piece(void)
 static void show_lobby(void)
 {
   screen = SCREEN_LOBBY;
-  TetrisDisplay_Lobby(HighScore_Get(), difficulties[difficulty].name, lobby_selection);
+  TetrisDisplay_Lobby(HighScore_Get(), difficulties[difficulty].name, 0);
 }
 
 static void show_pause(void)
 {
   screen = SCREEN_PAUSED;
-  TetrisDisplay_Pause(TetrisGame_State()->score, pause_selection);
+  TetrisDisplay_Pause(TetrisGame_State()->score, 0);
 }
 
 static void resume_game(void)
@@ -120,6 +121,7 @@ static void resume_game(void)
   TetrisDisplay_Game(TetrisGame_State(), difficulties[difficulty].name);
   TetrisDisplay_Piece(&TetrisGame_State()->active_piece);
   TetrisDisplay_Preview(TetrisGame_State());
+  Buzzer_Play(BUZZER_TAP);
   last_drop_at += HAL_GetTick() - paused_at;
   screen = SCREEN_PLAYING;
 }
@@ -129,140 +131,157 @@ static void show_settings(void)
   settings_return = screen;
   screen = SCREEN_SETTINGS;
   TetrisDisplay_Settings(Buzzer_GetVolume());
+  Buzzer_Play(BUZZER_TAP);
 }
 
-static void update_menu(int direction, int select, int back)
+static void update_menu(Touch touch)
 {
-  switch (screen)
+  int x = touch.x, y = touch.y;
+  if (!touch.pressed) return;
+  if (screen == SCREEN_GAME_OVER)
   {
-    case SCREEN_LOBBY:
-      if (direction)
-      {
-        lobby_selection = (lobby_selection + direction + 3) % 3;
-        TetrisDisplay_LobbyOptions(difficulties[difficulty].name, lobby_selection);
-      }
-      else if (select && lobby_selection == 0)
-      {
-        start_game();
-      }
-      else if (select && lobby_selection == 1)
-      {
-        difficulty = (difficulty + 1) % (sizeof(difficulties) / sizeof(difficulties[0]));
-        TetrisDisplay_LobbyOptions(difficulties[difficulty].name, lobby_selection);
-      }
-      else if (select)
-      {
-        show_settings();
-      }
-      break;
-
-    case SCREEN_PAUSED:
-      if (back || (select && pause_selection == 0))
-      {
-        resume_game();
-      }
-      else if (direction)
-      {
-        pause_selection = (pause_selection + direction + 3) % 3;
-        TetrisDisplay_PauseOptions(pause_selection);
-      }
-      else if (select && pause_selection == 1)
-      {
-        show_settings();
-      }
-      else if (select)
-      {
-        HighScore_Save(TetrisGame_State()->score);
-        lobby_selection = 0;
-        show_lobby();
-      }
-      break;
-
-    case SCREEN_SETTINGS:
+    if (y < 270) return;
+    if (x < 120) start_game();
+    else
     {
-      int volume = Buzzer_GetVolume();
-      if (select || back)
-      {
-        Buzzer_Stop();
-        if (settings_return == SCREEN_PAUSED)
-        {
-          show_pause();
-        }
-        else
-        {
-          show_lobby();
-        }
-      }
-      else if (direction && volume + direction >= 0 && volume + direction <= BUZZER_VOLUME_MAX)
-      {
-        Buzzer_SetVolume(volume + direction);
-        TetrisDisplay_Volume(volume + direction);
-        Buzzer_Play(BUZZER_VOLUME_SAMPLE);
-      }
-      break;
+      Buzzer_Stop();
+      show_lobby();
+      Buzzer_Play(BUZZER_TAP);
     }
+    return;
+  }
 
-    case SCREEN_GAME_OVER:
-      if (back)
+  if (x < 30 || x >= 210) return;
+  if (screen == SCREEN_SETTINGS)
+  {
+    if (y >= 185 && y < 227 && (x < 115 || x >= 125))
+    {
+      int volume = Buzzer_GetVolume() + (x < 120 ? -1 : 1);
+      if (volume >= 0 && volume <= BUZZER_VOLUME_MAX)
       {
-        Buzzer_Stop();
-        lobby_selection = 0;
-        show_lobby();
+        Buzzer_SetVolume(volume);
+        TetrisDisplay_Volume(volume);
       }
-      else if (select)
-      {
-        start_game();
-      }
-      break;
+      Buzzer_Play(BUZZER_VOLUME_SAMPLE);
+    }
+    else if (y >= 235 && y < 267)
+    {
+      Buzzer_Play(BUZZER_TEST);
+    }
+    else if (y >= 275 && y < 307)
+    {
+      Buzzer_Stop();
+      if (settings_return == SCREEN_PAUSED) show_pause();
+      else show_lobby();
+      Buzzer_Play(BUZZER_TAP);
+    }
+    return;
+  }
 
-    case SCREEN_PLAYING:
-      break;
+  if (y < 151 || y >= 261 || (y - 151) % 39 >= 32) return;
+  int row = (y - 151) / 39;
+  if (screen == SCREEN_LOBBY)
+  {
+    if (row == 0) start_game();
+    else if (row == 1)
+    {
+      Buzzer_Play(BUZZER_TAP);
+      difficulty = (difficulty + 1) % (sizeof(difficulties) / sizeof(difficulties[0]));
+      TetrisDisplay_LobbyOptions(difficulties[difficulty].name, 0);
+    }
+    else show_settings();
+  }
+  else if (row == 0) resume_game();
+  else if (row == 1) show_settings();
+  else
+  {
+    HighScore_Save(TetrisGame_State()->score);
+    show_lobby();
+    Buzzer_Play(BUZZER_TAP);
   }
 }
 
 void TetrisApp_Init(RNG_HandleTypeDef *rng, TIM_HandleTypeDef *timer)
 {
   game_rng = rng;
-  TetrisDisplay_Init();
   Buzzer_Init(timer);
+  TetrisDisplay_Init();
   HighScore_Load();
+  touch_ready = Touch_Init();
   show_lobby();
+  if (!touch_ready) TetrisDisplay_TouchError();
 }
 
 void TetrisApp_Update(void)
 {
   uint32_t now = HAL_GetTick();
   Buzzer_Update(now);
-  TetrisButtons buttons = Buttons_Read(now);
+  if (!touch_ready) return;
+  Touch touch = Touch_Read(now);
+  static int second_point;
+  if (screen == SCREEN_CALIBRATE)
+  {
+    if (touch.pressed)
+    {
+      if (Touch_Calibrate(second_point) && second_point)
+        show_lobby();
+      else
+      {
+        second_point = !second_point;
+        TetrisDisplay_Calibrate(second_point);
+      }
+    }
+    return;
+  }
+  if (screen == SCREEN_LOBBY)
+  {
+    static uint32_t pressed_at;
+    if (touch.pressed) pressed_at = now;
+    if (touch.held && touch.x < 30 && now - pressed_at >= 1000)
+    {
+      screen = SCREEN_CALIBRATE;
+      second_point = 0;
+      TetrisDisplay_Calibrate(0);
+      return;
+    }
+  }
 
   if (screen != SCREEN_PLAYING)
   {
-    update_menu(buttons.direction, buttons.select, buttons.back);
+    update_menu(touch);
     return;
   }
-  if (buttons.back)
+  if (touch.pressed && touch.x >= 154 && touch.x < 224 && touch.y >= 224 && touch.y < 264)
   {
     paused_at = now;
-    pause_selection = 0;
     Buzzer_Stop();
     show_pause();
+    Buzzer_Play(BUZZER_PAUSE);
     return;
   }
 
+  int key = touch.held && touch.y >= 270 && touch.x < 240 ? touch.x / 60 : -1;
+  int direction = touch.pressed ? (key == 1) - (key == 0) : 0;
+  int fast_drop = key == 3;
+  if (touch.pressed && fast_drop) Buzzer_Play(BUZZER_TAP);
   const TetrisState *state = TetrisGame_State();
   Piece previous = state->active_piece;
-  if (buttons.direction && TetrisGame_Shift(buttons.direction))
+  if (direction)
   {
-    TetrisDisplay_Move(&previous, &state->active_piece);
+    Buzzer_Play(BUZZER_TAP);
+    if (TetrisGame_Shift(direction))
+      TetrisDisplay_Move(&previous, &state->active_piece);
   }
 
   previous = state->active_piece;
-  if (buttons.select && TetrisGame_Rotate())
+  if (touch.pressed && key == 2)
   {
-    TetrisDisplay_Move(&previous, &state->active_piece);
+    Buzzer_Play(BUZZER_TURN);
+    if (TetrisGame_Rotate())
+      TetrisDisplay_Move(&previous, &state->active_piece);
   }
 
-  uint32_t drop_interval = buttons.fast_drop ? FAST_DROP_INTERVAL_MS : difficulties[difficulty].drop_interval_ms;
+  uint32_t drop_interval = fast_drop ? FAST_DROP_INTERVAL_MS : difficulties[difficulty].drop_interval_ms;
   if (now - last_drop_at < drop_interval)
   {
     return;
@@ -270,10 +289,10 @@ void TetrisApp_Update(void)
 
   last_drop_at = now;
   previous = state->active_piece;
-  if (TetrisGame_Lower(buttons.fast_drop))
+  if (TetrisGame_Lower(fast_drop))
   {
     TetrisDisplay_Move(&previous, &state->active_piece);
-    if (buttons.fast_drop)
+    if (fast_drop)
     {
       TetrisDisplay_Score(state->score);
     }

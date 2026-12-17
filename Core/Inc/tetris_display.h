@@ -3,6 +3,8 @@
 
 #include "tetris_game.h"
 
+void TetrisDisplay_TouchError(void);
+void TetrisDisplay_Calibrate(int second);
 void TetrisDisplay_Init(void);
 void TetrisDisplay_Game(const TetrisState *state, const char *level);
 void TetrisDisplay_SettledCells(const TetrisState *state);

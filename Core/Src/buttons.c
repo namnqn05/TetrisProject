@@ -1,63 +1,71 @@
 #include "buttons.h"
-#include "main.h"
+#include "stm32f429i_discovery_ts.h"
 
-enum { BUTTON_DEBOUNCE_MS = 25 };
+static Touch contact;
+static uint32_t sampled_at, seen_at;
+static int raw_x, raw_y;
+static int x0, y0, dx, dy;
 
-typedef struct
+// Use the raw ADC values so either direction of the Y axis is supported.
+int Touch_Calibrate(int second)
 {
-  GPIO_TypeDef *port;
-  uint16_t pin;
-  GPIO_PinState raw_level;
-  GPIO_PinState stable_level;
-  uint32_t changed_at;
-} Button;
-
-static Button left_button = {
-  .port = GPIOE, .pin = GPIO_PIN_2, .raw_level = GPIO_PIN_SET, .stable_level = GPIO_PIN_SET
-};
-static Button right_button = {
-  .port = GPIOE, .pin = GPIO_PIN_3, .raw_level = GPIO_PIN_SET, .stable_level = GPIO_PIN_SET
-};
-static Button rotate_button = {
-  .port = GPIOE, .pin = GPIO_PIN_4, .raw_level = GPIO_PIN_SET, .stable_level = GPIO_PIN_SET
-};
-static Button drop_button = {
-  .port = GPIOE, .pin = GPIO_PIN_5, .raw_level = GPIO_PIN_SET, .stable_level = GPIO_PIN_SET
-};
-static Button menu_button = {
-  .port = GPIOD, .pin = GPIO_PIN_2, .raw_level = GPIO_PIN_SET, .stable_level = GPIO_PIN_SET
-};
-
-static int button_pressed(Button *button, uint32_t now)
-{
-  GPIO_PinState level = HAL_GPIO_ReadPin(button->port, button->pin);
-  if (level != button->raw_level)
+  static int first_x, first_y;
+  if (!second)
   {
-    button->raw_level = level;
-    button->changed_at = now;
+    first_x = raw_x;
+    first_y = raw_y;
+    return 1;
   }
-
-  if (level != button->stable_level && now - button->changed_at >= BUTTON_DEBOUNCE_MS)
-  {
-    button->stable_level = level;
-    return level == GPIO_PIN_RESET;
-  }
-
-  return 0;
+  int span_x = raw_x - first_x, span_y = raw_y - first_y;
+  if ((span_x > -1500 && span_x < 1500) || (span_y > -1500 && span_y < 1500))
+    return 0;
+  x0 = first_x;
+  y0 = first_y;
+  dx = span_x;
+  dy = span_y;
+  return 1;
 }
 
-TetrisButtons Buttons_Read(uint32_t now)
+static int map_axis(int raw, int start, int span, int low, int high, int size)
 {
-  int left = button_pressed(&left_button, now);
-  int right = button_pressed(&right_button, now);
-  int select = button_pressed(&rotate_button, now);
-  button_pressed(&drop_button, now);
-  int back = button_pressed(&menu_button, now);
+  int pixel = low + (raw - start) * (high - low) / span;
+  if (pixel < 0) return 0;
+  return pixel >= size ? size - 1 : pixel;
+}
 
-  return (TetrisButtons){
-    .direction = right - left,
-    .select = select,
-    .back = back,
-    .fast_drop = drop_button.stable_level == GPIO_PIN_RESET
-  };
+int Touch_Init(void)
+{
+  return BSP_TS_Init(240, 320) == TS_OK;
+}
+
+Touch Touch_Read(uint32_t now)
+{
+  contact.pressed = 0;
+  if (now - sampled_at >= 12)
+  {
+    sampled_at = now;
+    TS_StateTypeDef state = {0};
+    BSP_TS_GetState(&state);
+    if (state.TouchDetected)
+    {
+      raw_x = state.RawX;
+      raw_y = state.RawY;
+      if (dx && dy)
+      {
+        state.X = map_axis(raw_x, x0, dx, CAL_LEFT, CAL_RIGHT, 240);
+        state.Y = map_axis(raw_y, y0, dy, CAL_TOP, CAL_BOTTOM, 320);
+      }
+      // Capture the original target until release, even across screen changes.
+      if (!contact.held)
+      {
+        contact.x = state.X;
+        contact.y = state.Y;
+        contact.pressed = contact.held = 1;
+      }
+      seen_at = now;
+    }
+    else if (now - seen_at >= 45)
+      contact.held = 0;
+  }
+  return contact;
 }
