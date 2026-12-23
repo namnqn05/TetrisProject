@@ -2,14 +2,13 @@
 #define BUTTONS_H
 #include <stdint.h>
 
-typedef struct
-{
-  int x, y;
-  int pressed, held;
-} Touch;
+enum {
+  BTN_LEFT = 1, BTN_RIGHT = 2, BTN_TURN = 4, BTN_DROP = 8, BTN_USER = 16
+};
+typedef struct {
+  uint32_t pressed, held;
+} Buttons;
 
-int Touch_Init(void);
-enum { CAL_LEFT = 30, CAL_TOP = 40, CAL_RIGHT = 210, CAL_BOTTOM = 280 };
-int Touch_Calibrate(int second);
-Touch Touch_Read(uint32_t now);
+void Buttons_Init(void);
+Buttons Buttons_Read(uint32_t now);
 #endif

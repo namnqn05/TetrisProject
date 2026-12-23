@@ -10,8 +10,7 @@ enum { FAST_DROP_INTERVAL_MS = 80 };
 typedef enum
 {
   SCREEN_LOBBY,
-  SCREEN_CALIBRATE,
-  SCREEN_PLAYING,
+SCREEN_PLAYING,
   SCREEN_PAUSED,
   SCREEN_SETTINGS,
   SCREEN_GAME_OVER
@@ -29,7 +28,7 @@ static uint32_t last_drop_at;
 static uint32_t paused_at;
 static Screen screen = SCREEN_LOBBY;
 static Screen settings_return;
-static int touch_ready;
+static int selection;
 static int difficulty = 1;
 static RNG_HandleTypeDef *game_rng;
 
@@ -105,12 +104,14 @@ static void lock_piece(void)
 
 static void show_lobby(void)
 {
+  selection = 0;
   screen = SCREEN_LOBBY;
-  TetrisDisplay_Lobby(HighScore_Get(), difficulties[difficulty].name, 0);
+  TetrisDisplay_Lobby(HighScore_Get(), difficulties[difficulty].name, selection);
 }
 
 static void show_pause(void)
 {
+  selection = 0;
   screen = SCREEN_PAUSED;
   TetrisDisplay_Pause(TetrisGame_State()->score, 0);
 }
@@ -134,15 +135,13 @@ static void show_settings(void)
   Buzzer_Play(BUZZER_TAP);
 }
 
-static void update_menu(Touch touch)
+static void update_menu(uint32_t keys)
 {
-  int x = touch.x, y = touch.y;
-  if (!touch.pressed) return;
+  if (!keys) return;
   if (screen == SCREEN_GAME_OVER)
   {
-    if (y < 270) return;
-    if (x < 120) start_game();
-    else
+    if (keys & BTN_TURN) start_game();
+    else if (keys & BTN_USER)
     {
       Buzzer_Stop();
       show_lobby();
@@ -151,12 +150,12 @@ static void update_menu(Touch touch)
     return;
   }
 
-  if (x < 30 || x >= 210) return;
+  int direction = !!(keys & BTN_RIGHT) - !!(keys & BTN_LEFT);
   if (screen == SCREEN_SETTINGS)
   {
-    if (y >= 185 && y < 227 && (x < 115 || x >= 125))
+    if (direction)
     {
-      int volume = Buzzer_GetVolume() + (x < 120 ? -1 : 1);
+      int volume = Buzzer_GetVolume() + direction;
       if (volume >= 0 && volume <= BUZZER_VOLUME_MAX)
       {
         Buzzer_SetVolume(volume);
@@ -164,11 +163,8 @@ static void update_menu(Touch touch)
       }
       Buzzer_Play(BUZZER_VOLUME_SAMPLE);
     }
-    else if (y >= 235 && y < 267)
-    {
-      Buzzer_Play(BUZZER_TEST);
-    }
-    else if (y >= 275 && y < 307)
+    else if (keys & BTN_TURN) Buzzer_Play(BUZZER_TEST);
+    else if (keys & BTN_USER)
     {
       Buzzer_Stop();
       if (settings_return == SCREEN_PAUSED) show_pause();
@@ -178,8 +174,22 @@ static void update_menu(Touch touch)
     return;
   }
 
-  if (y < 151 || y >= 261 || (y - 151) % 39 >= 32) return;
-  int row = (y - 151) / 39;
+  if (direction)
+  {
+    selection = (selection + direction + 3) % 3;
+    if (screen == SCREEN_LOBBY)
+      TetrisDisplay_LobbyOptions(difficulties[difficulty].name, selection);
+    else TetrisDisplay_PauseOptions(selection);
+    Buzzer_Play(BUZZER_TAP);
+    return;
+  }
+  if (screen == SCREEN_PAUSED && (keys & BTN_USER))
+  {
+    resume_game();
+    return;
+  }
+  if (!(keys & BTN_TURN)) return;
+  int row = selection;
   if (screen == SCREEN_LOBBY)
   {
     if (row == 0) start_game();
@@ -187,7 +197,7 @@ static void update_menu(Touch touch)
     {
       Buzzer_Play(BUZZER_TAP);
       difficulty = (difficulty + 1) % (sizeof(difficulties) / sizeof(difficulties[0]));
-      TetrisDisplay_LobbyOptions(difficulties[difficulty].name, 0);
+      TetrisDisplay_LobbyOptions(difficulties[difficulty].name, selection);
     }
     else show_settings();
   }
@@ -207,51 +217,22 @@ void TetrisApp_Init(RNG_HandleTypeDef *rng, TIM_HandleTypeDef *timer)
   Buzzer_Init(timer);
   TetrisDisplay_Init();
   HighScore_Load();
-  touch_ready = Touch_Init();
+  Buttons_Init();
   show_lobby();
-  if (!touch_ready) TetrisDisplay_TouchError();
+
 }
 
 void TetrisApp_Update(void)
 {
   uint32_t now = HAL_GetTick();
   Buzzer_Update(now);
-  if (!touch_ready) return;
-  Touch touch = Touch_Read(now);
-  static int second_point;
-  if (screen == SCREEN_CALIBRATE)
-  {
-    if (touch.pressed)
-    {
-      if (Touch_Calibrate(second_point) && second_point)
-        show_lobby();
-      else
-      {
-        second_point = !second_point;
-        TetrisDisplay_Calibrate(second_point);
-      }
-    }
-    return;
-  }
-  if (screen == SCREEN_LOBBY)
-  {
-    static uint32_t pressed_at;
-    if (touch.pressed) pressed_at = now;
-    if (touch.held && touch.x < 30 && now - pressed_at >= 1000)
-    {
-      screen = SCREEN_CALIBRATE;
-      second_point = 0;
-      TetrisDisplay_Calibrate(0);
-      return;
-    }
-  }
-
+  Buttons buttons = Buttons_Read(now);
   if (screen != SCREEN_PLAYING)
   {
-    update_menu(touch);
+    update_menu(buttons.pressed);
     return;
   }
-  if (touch.pressed && touch.x >= 154 && touch.x < 224 && touch.y >= 224 && touch.y < 264)
+  if (buttons.pressed & BTN_USER)
   {
     paused_at = now;
     Buzzer_Stop();
@@ -260,10 +241,9 @@ void TetrisApp_Update(void)
     return;
   }
 
-  int key = touch.held && touch.y >= 270 && touch.x < 240 ? touch.x / 60 : -1;
-  int direction = touch.pressed ? (key == 1) - (key == 0) : 0;
-  int fast_drop = key == 3;
-  if (touch.pressed && fast_drop) Buzzer_Play(BUZZER_TAP);
+  int direction = !!(buttons.pressed & BTN_RIGHT) - !!(buttons.pressed & BTN_LEFT);
+  int fast_drop = !!(buttons.held & BTN_DROP);
+  if (buttons.pressed & BTN_DROP) Buzzer_Play(BUZZER_TAP);
   const TetrisState *state = TetrisGame_State();
   Piece previous = state->active_piece;
   if (direction)
@@ -274,7 +254,7 @@ void TetrisApp_Update(void)
   }
 
   previous = state->active_piece;
-  if (touch.pressed && key == 2)
+  if (buttons.pressed & BTN_TURN)
   {
     Buzzer_Play(BUZZER_TURN);
     if (TetrisGame_Rotate())

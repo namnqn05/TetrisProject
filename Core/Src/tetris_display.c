@@ -1,5 +1,5 @@
 #include "tetris_display.h"
-#include "buttons.h"
+
 #include "buzzer.h"
 #include "game_background.h"
 #include "main.h"
@@ -196,12 +196,6 @@ void TetrisDisplay_Move(const Piece *previous, const Piece *next)
   TetrisDisplay_Piece(next);
 }
 
-static void draw_key(int x, int y, int width, int height, const char *label)
-{
-  fill_rect(x, y, width, height, UI_WIDGET);
-  draw_label(x, y + (height - 16) / 2, width, label, &Font16, UI_ACCENT, UI_WIDGET);
-}
-
 void TetrisDisplay_Game(const TetrisState *state, const char *level)
 {
   draw_background();
@@ -217,10 +211,8 @@ void TetrisDisplay_Game(const TetrisState *state, const char *level)
   fill_rect(PREVIEW_X, 200, PREVIEW_WIDTH, 20, UI_PANEL);
   draw_label(PREVIEW_X, 204, PREVIEW_WIDTH, level,
              &Font12, UI_SECONDARY, UI_PANEL);
-  draw_key(PREVIEW_X, 224, PREVIEW_WIDTH, 40, "PAUSE");
-  static const char *keys[] = {"<", ">", "TURN", "DROP"};
-  for (int i = 0; i < 4; ++i)
-    draw_key(i * 60 + 2, 270, 56, 46, keys[i]);
+  draw_label(0, 276, 240, "PE2 LEFT    PE3 RIGHT", &Font12, UI_SECONDARY, UI_PANEL);
+  draw_label(0, 298, 240, "PE4 TURN  PE5 DROP  PD2 PAUSE", &Font12, UI_ACCENT, UI_PANEL);
 }
 
 static void draw_menu_frame(const char *title)
@@ -268,19 +260,7 @@ void TetrisDisplay_Lobby(uint32_t high_score, const char *level, int selection)
   draw_menu_frame("TETRIS");
   draw_score_card("HIGH SCORE", high_score);
   TetrisDisplay_LobbyOptions(level, selection);
-  draw_menu_hint(286, "HOLD LEFT EDGE TO CALIBRATE");
-}
-
-void TetrisDisplay_Calibrate(int second)
-{
-  int x = second ? CAL_RIGHT : CAL_LEFT;
-  int y = second ? CAL_BOTTOM : CAL_TOP;
-  fill_rect(0, 0, 240, 320, UI_PANEL);
-  draw_label(0, 122, 240, "CALIBRATE", &Font20, UI_ACCENT, UI_PANEL);
-  draw_menu_hint(156, second ? "2/2  TAP THE CROSS" : "1/2  TAP THE CROSS");
-  draw_menu_hint(182, "LIFT AFTER EACH TAP");
-  fill_rect(x - 14, y - 1, 29, 3, UI_ACCENT);
-  fill_rect(x - 1, y - 14, 3, 29, UI_ACCENT);
+  draw_menu_hint(286, "L/R: SELECT   TURN: OK");
 }
 
 void TetrisDisplay_PauseOptions(int selection)
@@ -295,7 +275,7 @@ void TetrisDisplay_Pause(uint32_t score, int selection)
   draw_menu_frame("PAUSED");
   draw_score_card("SCORE", score);
   TetrisDisplay_PauseOptions(selection);
-  draw_menu_hint(286, "TAP AN OPTION");
+  draw_menu_hint(286, "L/R: SELECT   TURN: OK");
 }
 
 void TetrisDisplay_Volume(int volume)
@@ -314,23 +294,15 @@ void TetrisDisplay_Settings(int volume)
 {
   draw_menu_frame("SETTINGS");
   TetrisDisplay_Volume(volume);
-  draw_key(30, 185, 85, 42, "-");
-  draw_key(125, 185, 85, 42, "+");
-  draw_menu_button(235, "TEST SOUND", 1);
-  draw_menu_button(275, "BACK", 0);
+  draw_menu_hint(204, "LEFT / RIGHT: VOLUME");
+  draw_menu_hint(239, "TURN: TEST SOUND");
+  draw_menu_hint(274, "PD2: BACK");
 }
 
 void TetrisDisplay_GameOver(const char *message)
 {
   fill_rect(0, 222, 240, 98, UI_PANEL);
   draw_label(0, 236, 240, message, &Font16, UI_ACCENT, UI_PANEL);
-  draw_key(2, 270, 116, 46, "RETRY");
-  draw_key(122, 270, 116, 46, "LOBBY");
-}
-
-void TetrisDisplay_TouchError(void)
-{
-  draw_menu_frame("TOUCH ERROR");
-  draw_menu_hint(151, "CHECK STMPE811 / I2C3");
-  draw_menu_hint(190, "RESET TO RETRY");
+  draw_menu_hint(272, "TURN: RETRY");
+  draw_menu_hint(294, "PD2: LOBBY");
 }
