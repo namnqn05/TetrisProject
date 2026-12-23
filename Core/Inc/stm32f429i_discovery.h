@@ -77,7 +77,8 @@ typedef enum
   */
 #if !defined(USE_STM32F429I_DISCOVERY_REVD) && \
     !defined(USE_STM32F429I_DISCO)
-#define USE_STM32F429I_DISCO
+/* The panel's raw Y decreases from the title toward the bottom of the LCD. */
+#define USE_STM32F429I_DISCOVERY_REVD
 #endif
 
 /** @defgroup STM32F429I_DISCOVERY_LOW_LEVEL_LED STM32F429I DISCOVERY LOW LEVEL LED

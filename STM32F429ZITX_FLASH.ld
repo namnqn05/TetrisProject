@@ -47,8 +47,13 @@ MEMORY
 {
   CCMRAM    (xrw)    : ORIGIN = 0x10000000,   LENGTH = 64K
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 192K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 2048K
+  FLASH    (rx)    : ORIGIN = 0x08000000,  LENGTH = 1792K
+  SCORE    (r)     : ORIGIN = 0x081C0000,  LENGTH = 256K
 }
+
+/* Keep the two high-score journal sectors out of the firmware image. */
+__high_score_start = ORIGIN(SCORE);
+__high_score_end = ORIGIN(SCORE) + LENGTH(SCORE);
 
 /* Sections */
 SECTIONS
